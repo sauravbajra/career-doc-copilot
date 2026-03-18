@@ -1,0 +1,13 @@
+streamlit
+langchain
+langchain-core
+langchain-anthropic
+langchain-google-genai
+langchain-huggingface
+langchain-ollama
+langchain-chroma
+pypdf
+python-dotenv
+chromadb
+sentence-transformers
+httpx
