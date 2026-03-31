@@ -11,3 +11,7 @@ python-dotenv
 chromadb
 sentence-transformers
 httpx
+python-docx
+fastapi
+uvicorn
+python-multipart

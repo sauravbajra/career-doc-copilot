@@ -7,7 +7,9 @@ load_dotenv()
 
 from components.resume_analyzer import render_resume_analyzer
 from components.doc_chat import render_doc_chat
-from utils.llm_factory import get_llm, get_ollama_models
+from components.response_history import render_response_history
+from utils.llm_factory import get_llm, get_ollama_models, get_zen_models, ZEN_MODELS
+from utils.storage import init_db
 
 # Set page config
 st.set_page_config(
@@ -44,6 +46,9 @@ def check_env_vars():
 
 
 def main():
+    # Initialize database
+    init_db()
+
     # Initialize session state for LLM provider and model
     if "llm_provider" not in st.session_state:
         st.session_state.llm_provider = "zen"
@@ -58,7 +63,11 @@ def main():
     # Tool Selection
     tool = st.sidebar.radio(
         "Navigation",
-        ("📄 CareerCopilot (Resume)", "📚 DocuChat (RAG)"),
+        (
+            "📄 CareerCopilot (Resume)",
+            "📚 DocuChat (RAG)",
+            "📋 Review Past Responses",
+        ),
         label_visibility="hidden",
     )
 
@@ -70,7 +79,7 @@ def main():
     llm_provider = st.sidebar.selectbox(
         "Select LLM Provider:",
         ["zen", "ollama"],
-        format_func=lambda x: "🔮 Open Code Zen API (Claude)"
+        format_func=lambda x: "🔮 Open Code Zen API"
         if x == "zen"
         else "💻 Ollama (Local)",
         index=0 if st.session_state.llm_provider == "zen" else 1,
@@ -102,6 +111,18 @@ def main():
             if st.session_state.get("llm_model") != selected_model:
                 provider_changed = True
             st.session_state.llm_model = selected_model
+    elif llm_provider == "zen":
+        zen_models = get_zen_models()
+        selected_model = st.sidebar.selectbox(
+            "Select Zen Model:",
+            zen_models,
+            format_func=lambda x: ZEN_MODELS.get(x, x),
+            index=0,
+            key="zen_model_select",
+        )
+        if st.session_state.get("llm_model") != selected_model:
+            provider_changed = True
+        st.session_state.llm_model = selected_model
 
     # Show current LLM status
     if st.session_state.llm_instance:
@@ -110,7 +131,9 @@ def main():
                 f"💻 Using: Ollama ({st.session_state.get('llm_model', 'unknown')})"
             )
         else:
-            st.sidebar.caption("🔮 Using: Open Code Zen (Claude Sonnet 4.5)")
+            zen_model_id = st.session_state.get("llm_model", "claude-sonnet-4-5")
+            zen_model_name = ZEN_MODELS.get(zen_model_id, zen_model_id)
+            st.sidebar.caption(f"🔮 Using: {zen_model_name}")
 
     # Store the LLM in session state (recreate if provider/model changed)
     if "llm_instance" not in st.session_state or provider_changed:
@@ -142,9 +165,20 @@ def main():
     # Render the selected tool
     if tool == "📄 CareerCopilot (Resume)":
         render_resume_analyzer()
+    elif tool == "📋 Review Past Responses":
+        render_response_history()
     else:
         render_doc_chat()
 
 
 if __name__ == "__main__":
+    # To run both the API and Streamlit:
+    #
+    # Terminal 1 (API):
+    #   uvicorn api:app --port 8601
+    #
+    # Terminal 2 (Streamlit):
+    #   streamlit run app.py
+    #
+    # API is exposed at http://localhost:8601
     main()

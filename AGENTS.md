@@ -17,17 +17,22 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-# Run the app
+# Run Streamlit app
 streamlit run app.py
-
-# Run with custom port
 streamlit run app.py --server.port 8501
+
+# Run API server (programmatic access)
+uvicorn api:app --port 8601
+API_PORT=8601 uvicorn api:app --host 0.0.0.0
 
 # Install dependencies
 pip install -r requirements.txt
-
-# Update dependencies
 pip freeze > requirements.txt
+
+# Linting (optional)
+pip install ruff
+ruff check .
+ruff check --fix .
 ```
 
 ## Project Structure
@@ -35,13 +40,16 @@ pip freeze > requirements.txt
 ```
 career-doc-copilot/
 ├── app.py                    # Main Streamlit entry point
+├── api.py                    # FastAPI for programmatic access
 ├── components/
-│   ├── doc_chat.py          # DocuChat UI + RAG chain logic
-│   └── resume_analyzer.py   # CareerCopilot UI + analysis logic
+│   ├── doc_chat.py           # DocuChat UI + RAG chain logic
+│   ├── resume_analyzer.py    # CareerCopilot UI + analysis logic
+│   └── response_history.py   # Past responses review
 ├── utils/
-│   ├── llm_factory.py       # LLM providers (Zen/Ollama) + embeddings
-│   ├── pdf_handler.py       # PDF text extraction + ATS validation
-│   └── prompts.py           # System prompts for AI agents
+│   ├── llm_factory.py        # LLM providers (Zen/Ollama) + embeddings
+│   ├── pdf_handler.py        # PDF text extraction + ATS validation
+│   ├── prompts.py            # System prompts for AI agents
+│   └── storage.py            # SQLite storage for responses
 ├── .env                      # API keys (not in git)
 ├── .env.example              # Environment variable template
 └── requirements.txt          # Python dependencies
@@ -50,7 +58,8 @@ career-doc-copilot/
 ## Tech Stack
 
 - **UI:** Streamlit
-- **AI:** LangChain, Claude 3.5 Sonnet, Gemini, Ollama
+- **API:** FastAPI (port 8601, configurable via `API_PORT`)
+- **AI:** LangChain, Claude 3.5 Sonnet, Gemini, Ollama, MiniMax, Kimi
 - **Vector DB:** ChromaDB (local)
 - **Embeddings:** Gemini API or HuggingFace (local fallback)
 - **PDF Parsing:** pypdf
@@ -61,14 +70,12 @@ career-doc-copilot/
 - Target Python 3.11+ (uses modern syntax like `str | None`)
 
 ### Imports
-- Standard library imports first, then third-party, then local
+- Standard library first, then third-party, then local
 - Use absolute imports: `from utils.pdf_handler import ...`
 - Group by type with blank lines between groups
-- Example:
 ```python
 import os
 import io
-import re
 
 import streamlit as st
 from pypdf import PdfReader
@@ -78,17 +85,16 @@ from utils.pdf_handler import extract_text_from_pdf
 ```
 
 ### Naming Conventions
-- **Functions/variables:** `snake_case` (e.g., `extract_text_from_pdf`, `llm_provider`)
+- **Functions/variables:** `snake_case` (e.g., `extract_text_from_pdf`)
 - **Classes:** `PascalCase` (e.g., `PdfReader`)
 - **Constants:** `SCREAMING_SNAKE_CASE` (e.g., `DEFAULT_CHUNK_SIZE`)
 - **Private functions:** Leading underscore (e.g., `_helper_function`)
 
 ### Type Hints
-- Use type hints for all function parameters and return types
+Use type hints for all function parameters and return types:
 ```python
-def extract_text_from_pdf(file_bytes: bytes) -> str:
-def validate_ats_friendly(text: str) -> tuple[bool, str]:
-def get_llm(provider: str = "zen", model_name: str | None = None) -> Any:
+def extract_text_from_pdf(file_bytes: bytes) -> str: ...
+def get_llm(provider: str = "zen", model_name: str | None = None) -> Any: ...
 ```
 
 ### Docstrings
@@ -121,12 +127,7 @@ if "<html" in error_msg.lower() or "<!doctype" in error_msg.lower():
 
 ### Streamlit Patterns
 - Use `st.session_state` for persistent state across reruns
-- Initialize session state at the top of render functions:
-```python
-def init_doc_chat_session():
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-```
+- Initialize session state at the top of render functions
 - Use `st.spinner()` for async operations
 - Use streaming responses for LLM output:
 ```python
@@ -138,10 +139,7 @@ for chunk in chain.stream(prompt):
 ### LangChain Patterns
 - Use `ChatPromptTemplate.from_messages()` for prompts
 - Chain components with `|` operator
-- Use `with_fallbacks()` for resilient LLM chains:
-```python
-return primary_llm.with_fallbacks([fallback_llm1, fallback_llm2])
-```
+- Use `with_fallbacks()` for resilient LLM chains
 
 ### File Handling
 - Use `io.BytesIO()` for in-memory PDF handling
@@ -151,6 +149,25 @@ return primary_llm.with_fallbacks([fallback_llm1, fallback_llm2])
 - Load with `load_dotenv()` at module level
 - Use `os.getenv()` with defaults
 - Never commit `.env` files
+
+## API Endpoints
+
+The FastAPI server exposes these endpoints for programmatic usage:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/api/models` | GET | List available LLM models |
+| `/api/cover-letter` | POST | Generate cover letter |
+| `/api/analyze` | POST | Resume analysis (any action) |
+| `/api/chat` | POST | Document Q&A with PDF |
+
+Example:
+```bash
+curl -X POST http://localhost:8601/api/cover-letter \
+  -H "Content-Type: application/json" \
+  -d '{"resume_text": "...", "job_description": "..."}'
+```
 
 ## Testing
 
@@ -167,3 +184,4 @@ return primary_llm.with_fallbacks([fallback_llm1, fallback_llm2])
 | `GOOGLE_API_KEY` | Gemini API key for embeddings | No (HuggingFace fallback) |
 | `HF_TOKEN` | HuggingFace token | No |
 | `ANTHROPIC_BASE_URL` | Custom API base URL | No |
+| `API_PORT` | FastAPI server port (default: 8601) | No |

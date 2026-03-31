@@ -9,6 +9,22 @@ from langchain_ollama import ChatOllama
 
 load_dotenv()
 
+# Available models via OpenCode Zen
+ZEN_MODELS = {
+    "claude-sonnet-4-5": "Claude Sonnet 4.5",
+    "minimax-m2.5-free": "MiniMax M2.5 Free",
+    "minimax-m2.5": "MiniMax M2.5",
+    "kimi-k2.5": "Kimi K2.5",
+    "mimo-v2-pro-free": "MiMo V2 Pro Free",
+    "mimo-v2-omni-free": "MiMo V2 Omni Free",
+    "nemotron-3-super-free": "Nemotron 3 Super Free",
+}
+
+
+def get_zen_models() -> list[str]:
+    """Returns list of available Zen model IDs."""
+    return list(ZEN_MODELS.keys())
+
 
 def get_ollama_models():
     """Returns list of available Ollama models."""
@@ -28,10 +44,11 @@ def get_llm(provider="zen", model_name=None):
 
     Args:
         provider: "zen" (default) or "ollama"
-        model_name: Optional model name (for Ollama, auto-detects if not provided)
+        model_name: Optional model name (for zen: claude-sonnet-4-5 or minimax-m2.5-free;
+                    for ollama: auto-detects if not provided)
 
     Returns:
-        LangChain chat model with fallback chain
+        LangChain chat model with fallback chain (for Claude) or single model
     """
     if provider == "ollama":
         # Use Ollama - Local LLM
@@ -48,18 +65,30 @@ def get_llm(provider="zen", model_name=None):
             temperature=0.2,
         )
 
-    # Default: Use Open Code Zen (Claude + Gemini fallback)
-    anthropic_api_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv(
-        "OPEN_CODE_ZEN_API_KEY", ""
-    )
+    # Zen provider — get API key and base URL
+    zen_api_key = os.getenv("OPEN_CODE_ZEN_API_KEY", "")
+    if not zen_api_key:
+        zen_api_key = os.getenv("ANTHROPIC_API_KEY", "")
+
+    zen_model = model_name or "claude-sonnet-4-5"
+
+    # Non-Claude models — use OpenAI-compatible chat completions endpoint
+    if zen_model != "claude-sonnet-4-5":
+        return ChatOpenAI(
+            model=zen_model,
+            api_key=zen_api_key,
+            base_url="https://opencode.ai/zen/v1",
+            temperature=0.2,
+        )
+
+    # Claude Sonnet 4.5 — uses Anthropic messages endpoint (with fallbacks)
     base_url = os.getenv("ANTHROPIC_BASE_URL") or os.getenv(
         "OPEN_CODE_ZEN_BASE_URL", "https://api.anthropic.com"
     )
 
-    # Primary Model: Claude via Open Code Zen
     primary_kwargs = {
         "model_name": "claude-sonnet-4-5",
-        "anthropic_api_key": anthropic_api_key,
+        "anthropic_api_key": zen_api_key,
         "temperature": 0.2,
     }
 
@@ -78,7 +107,7 @@ def get_llm(provider="zen", model_name=None):
 
     gemini_fallback_llm = ChatOpenAI(
         model="gemini-3.1-pro",
-        api_key=os.getenv("OPEN_CODE_ZEN_API_KEY", ""),
+        api_key=zen_api_key,
         base_url=f"{fallback_base_url}/v1"
         if not fallback_base_url.endswith("/v1")
         else fallback_base_url,
@@ -91,11 +120,11 @@ def get_llm(provider="zen", model_name=None):
         available_models = get_ollama_models()
         if available_models:
             ollama_fallback_llm = ChatOllama(
-                model=available_models[0],  # Use first available model
+                model=available_models[0],
                 temperature=0.2,
             )
     except Exception:
-        pass  # Ollama not available, skip this fallback
+        pass
 
     # Build fallback chain: Claude → Gemini → Ollama
     fallbacks = [gemini_fallback_llm]

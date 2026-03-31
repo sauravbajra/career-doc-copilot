@@ -1,6 +1,7 @@
 import io
 import re
 from pypdf import PdfReader
+from docx import Document
 
 
 def extract_text_from_pdf(file_bytes: bytes) -> str:
@@ -12,6 +13,69 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
         if extracted:
             text += extracted + "\n"
     return text
+
+
+def extract_text_from_docx(file_bytes: bytes) -> str:
+    """Extracts text from a DOCX file byte stream."""
+    doc = Document(io.BytesIO(file_bytes))
+    paragraphs = [para.text for para in doc.paragraphs if para.text.strip()]
+    return "\n".join(paragraphs)
+
+
+def extract_text(file_bytes: bytes, filename: str) -> str:
+    """Extracts text from a file based on its extension."""
+    if filename.lower().endswith(".docx"):
+        return extract_text_from_docx(file_bytes)
+    return extract_text_from_pdf(file_bytes)
+
+
+def extract_docx_paragraphs(file_bytes: bytes) -> list[str]:
+    """Extracts all paragraphs (including empty) from a DOCX file."""
+    doc = Document(io.BytesIO(file_bytes))
+    return [para.text for para in doc.paragraphs]
+
+
+def apply_tailored_paragraphs(
+    original_file_bytes: bytes, new_texts: list[str]
+) -> bytes:
+    """
+    Loads the original DOCX and replaces each paragraph's text in-place,
+    preserving all formatting (bold, font size, color, spacing, bullets).
+
+    Args:
+        original_file_bytes: The original DOCX as bytes.
+        new_texts: List of replacement texts, one per paragraph.
+
+    Returns:
+        The modified DOCX as bytes.
+    """
+    doc = Document(io.BytesIO(original_file_bytes))
+
+    for i, para in enumerate(doc.paragraphs):
+        if i >= len(new_texts):
+            break
+
+        new_text = new_texts[i]
+
+        # Skip empty paragraphs (preserve them as-is)
+        if not new_text.strip() and not para.text.strip():
+            continue
+
+        if not para.runs:
+            # Paragraph has no runs, just set text directly
+            para.text = new_text
+            continue
+
+        # Keep first run's formatting, clear all runs, write new text
+        first_run = para.runs[0]
+        for run in para.runs:
+            run.text = ""
+        first_run.text = new_text
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    return buffer.getvalue()
 
 
 def validate_ats_friendly(text: str) -> tuple[bool, str]:
